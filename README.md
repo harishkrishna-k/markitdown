@@ -51,7 +51,7 @@ cp index.html styles.css app.js worker.js sw.js manifest.json CNAME dist/
 cp -R icons dist/
 ```
 
-`version.json` and `wheels/` are generated and gitignored. Deployments are handled by `.github/workflows/sync-and-deploy.yml` on pushes to `main`, every six hours, and on demand.
+`version.json` and `wheels/` are generated and gitignored. Deployments are handled by `.github/workflows/build-and-deploy.yml` on pushes to `main` and on demand. The upstream markitdown commit is pinned there via `UPSTREAM_COMMIT`; update that value to pull in a newer converter.
 
 ## Credits
 

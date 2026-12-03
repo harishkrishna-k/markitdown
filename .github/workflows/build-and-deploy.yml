@@ -1,0 +1,72 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/microsoft/markitdown.git
+  UPSTREAM_COMMIT: 71e81487f3ee23ac68026153e58ee102cc9d1ab7
+
+jobs:
+  build:
+    name: Build static site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app sources
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade pip build hatchling tomlkit
+
+      - name: Build pinned WASM wheel
+        run: |
+          set -euo pipefail
+          echo "Building markitdown at $UPSTREAM_COMMIT"
+          python scripts/build_wasm_wheel.py \
+            --repo-url "$UPSTREAM_REPO" \
+            --ref "$UPSTREAM_COMMIT" \
+            --dist dist
+
+      - name: Assemble static site
+        run: |
+          set -euo pipefail
+          cp index.html styles.css app.js worker.js sw.js manifest.json README.md dist/
+          cp -R icons dist/
+          if [ -f CNAME ]; then cp CNAME dist/; fi
+          ls -R dist
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy artifact
+        id: deployment
+        uses: actions/deploy-pages@v4

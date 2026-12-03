@@ -194,12 +194,11 @@ def commit_sha(source: Path) -> str:
 
 
 def clone_upstream(repo_url: str, ref: str, destination: Path) -> None:
-    run(
-        [
-            "git", "clone", "--depth", "1", "--branch", ref,
-            repo_url, str(destination),
-        ]
-    )
+    """Fetch one ref. Supports branches, tags and full commit SHAs."""
+    run(["git", "init", str(destination)])
+    run(["git", "-C", str(destination), "remote", "add", "origin", repo_url])
+    run(["git", "-C", str(destination), "fetch", "--depth", "1", "origin", ref])
+    run(["git", "-C", str(destination), "checkout", "--detach", "FETCH_HEAD"])
 
 
 def build_wheel(package_dir: Path, output_dir: Path) -> Path:
