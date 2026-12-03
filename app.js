@@ -22,6 +22,7 @@ const elements = {
   fileList: $("file-list"),
   fileCount: $("file-count"),
   queueSummary: $("queue-summary"),
+  clearQueueBtn: $("clear-queue"),
   tabRaw: $("tab-raw"),
   tabPreview: $("tab-preview"),
   rawView: $("raw-view"),
@@ -56,7 +57,8 @@ const state = {
   fatal: false,
 };
 
-let librariesPromise = null;
+let previewLibrariesPromise = null;
+let zipLibraryPromise = null;
 let deferredInstallPrompt = null;
 let toastTimer = 0;
 let bootWatchdog = 0;
@@ -136,22 +138,32 @@ function updateBootProgress(message) {
   elements.bootProgressTrack.setAttribute("aria-valuemax", String(total));
 }
 
-function loadLibraries() {
-  if (!librariesPromise) {
-    librariesPromise = Promise.all([
+function loadPreviewLibraries() {
+  if (!previewLibrariesPromise) {
+    previewLibrariesPromise = Promise.all([
       import(CDN.marked),
       import(CDN.purify),
-      import(CDN.jszip),
-    ]).then(([markedModule, purifyModule, zipModule]) => ({
-      marked: markedModule.marked || markedModule.default || markedModule,
+    ]).then(([markedModule, purifyModule]) => ({
+      marked: markedModule.marked || markedModule.default?.marked || markedModule.default || markedModule,
       purify: purifyModule.default || purifyModule,
-      JSZip: zipModule.default || zipModule,
     })).catch((error) => {
-      librariesPromise = null;
+      previewLibrariesPromise = null;
       throw error;
     });
   }
-  return librariesPromise;
+  return previewLibrariesPromise;
+}
+
+function loadZipLibrary() {
+  if (!zipLibraryPromise) {
+    zipLibraryPromise = import(CDN.jszip)
+      .then((zipModule) => ({ JSZip: zipModule.default || zipModule }))
+      .catch((error) => {
+        zipLibraryPromise = null;
+        throw error;
+      });
+  }
+  return zipLibraryPromise;
 }
 
 /* ------------------------------ setup ------------------------------ */
@@ -426,6 +438,32 @@ function retryFile(id) {
   flushQueue();
 }
 
+function removeFile(id) {
+  const index = state.files.findIndex((item) => item.id === id);
+  if (index < 0) return;
+
+  const [record] = state.files.splice(index, 1);
+  clearConversionTimer(record);
+
+  if (state.activeId === id) {
+    const next = state.files[index] || state.files[index - 1] || null;
+    state.activeId = next ? next.id : null;
+  }
+
+  render();
+}
+
+function clearQueue() {
+  if (!state.files.length) return;
+
+  for (const record of state.files) clearConversionTimer(record);
+  state.files = [];
+  state.activeId = null;
+  setView("raw");
+  render();
+  toast("Queue cleared.");
+}
+
 /* ------------------------------ files ------------------------------ */
 
 function handleFiles(fileList) {
@@ -546,6 +584,18 @@ function renderFileList() {
       item.appendChild(retry);
     }
 
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-btn";
+    remove.textContent = "×";
+    remove.title = `Remove ${record.name}`;
+    remove.setAttribute("aria-label", `Remove ${record.name}`);
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
+      removeFile(record.id);
+    });
+    item.appendChild(remove);
+
     elements.fileList.appendChild(item);
   }
 }
@@ -581,9 +631,9 @@ function renderOutput() {
 
 async function renderPreview(fileId, markdown) {
   try {
-    const { marked, purify } = await loadLibraries();
+    const { marked, purify } = await loadPreviewLibraries();
     if (state.activeId !== fileId || state.view !== "preview") return;
-    const html = marked.parse(markdown, { async: false, gfm: true, breaks: false });
+    const html = marked.parse(markdown, { async: false, gfm: true, breaks: true });
     elements.previewOutput.innerHTML = purify.sanitize(html, { USE_PROFILES: { html: true } });
   } catch {
     if (state.activeId === fileId) {
@@ -634,7 +684,7 @@ async function downloadAll() {
   const converted = state.files.filter((item) => item.status === "done" && item.markdown != null);
   if (converted.length < 2) return;
   try {
-    const { JSZip } = await loadLibraries();
+    const { JSZip } = await loadZipLibrary();
     const zip = new JSZip();
     const used = new Set();
     for (const record of converted) {
@@ -690,6 +740,7 @@ function setupUploads() {
 function setupControls() {
   elements.tabRaw.addEventListener("click", () => setView("raw"));
   elements.tabPreview.addEventListener("click", () => setView("preview"));
+  elements.clearQueueBtn.addEventListener("click", clearQueue);
   elements.copyBtn.addEventListener("click", copyMarkdown);
   elements.downloadBtn.addEventListener("click", downloadActive);
   elements.zipBtn.addEventListener("click", downloadAll);
