@@ -56,6 +56,7 @@ const LOCAL_WHEELS = [
   "markdownify.whl",
   "defusedxml.whl",
   "pdfminer_six.whl",
+  "pdfplumber.whl",
   "mammoth.whl",
   "cobble.whl",
   "python_pptx.whl",

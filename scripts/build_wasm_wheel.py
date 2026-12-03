@@ -52,7 +52,6 @@ INCOMPATIBLE_DEPENDENCIES = {
     "tensorflow",
     "opencv-python",
     "opencv-python-headless",
-    "pdfplumber",
     "pypdfium2",
     "pydub",
     "speechrecognition",
@@ -62,7 +61,7 @@ INCOMPATIBLE_DEPENDENCIES = {
     "azure-identity",
     "olefile",
 }
-INCOMPATIBLE_PREFIXES = ("onnxruntime", "azure-", "pdfplumber", "pypdfium")
+INCOMPATIBLE_PREFIXES = ("onnxruntime", "azure-", "pypdfium")
 
 # Pure-Python dependencies bundled as static wheels. Stable filenames let the
 # service worker pre-cache them without regenerating sw.js on every build.
@@ -71,6 +70,7 @@ PURE_WHEEL_DEPENDENCIES = {
     "markdownify": "markdownify.whl",
     "defusedxml": "defusedxml.whl",
     "pdfminer.six": "pdfminer_six.whl",
+    "pdfplumber": "pdfplumber.whl",
     "mammoth": "mammoth.whl",
     "cobble": "cobble.whl",
     "python-pptx": "python_pptx.whl",
