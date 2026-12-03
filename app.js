@@ -40,7 +40,6 @@ const elements = {
   bootProgressFill: $("boot-progress-fill"),
   bootProgressText: $("boot-progress-text"),
   bootProgressCount: $("boot-progress-count"),
-  offlineBadge: $("offline-badge"),
   themeToggle: $("theme-toggle"),
   themeIcon: $("theme-icon"),
   installBtn: $("install-btn"),
@@ -182,27 +181,19 @@ async function registerServiceWorker() {
     const registration = await navigator.serviceWorker.register(script, { scope });
     serviceWorkerRegistration = registration;
 
-    const markOfflineReady = () => {
-      if (registration.active) elements.offlineBadge.hidden = false;
-    };
     const showUpdateAvailable = () => {
       if (navigator.serviceWorker.controller) elements.updateBtn.hidden = false;
     };
 
-    markOfflineReady();
     if (registration.waiting) showUpdateAvailable();
 
     registration.addEventListener("updatefound", () => {
       const installing = registration.installing;
       if (!installing) return;
       installing.addEventListener("statechange", () => {
-        if (installing.state === "installed") {
-          markOfflineReady();
-          showUpdateAvailable();
-        }
+        if (installing.state === "installed") showUpdateAvailable();
       });
     });
-    navigator.serviceWorker.addEventListener("controllerchange", markOfflineReady);
 
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) checkForUpdates();
@@ -324,7 +315,7 @@ function onWorkerMessage(message) {
       clearTimeout(bootWatchdog);
       hideBootProgress();
       state.workerReady = true;
-      setStatus("Ready", "ready");
+      setStatus("Offline ready", "ready");
       flushQueue();
       break;
 
@@ -672,17 +663,6 @@ function setupUploads() {
   elements.fileInput.addEventListener("change", () => {
     handleFiles(elements.fileInput.files);
     elements.fileInput.value = "";
-  });
-
-  elements.dropzone.addEventListener("click", (event) => {
-    if (event.target === elements.pickBtn) return;
-    elements.fileInput.click();
-  });
-  elements.dropzone.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      elements.fileInput.click();
-    }
   });
 
   for (const name of ["dragenter", "dragover"]) {

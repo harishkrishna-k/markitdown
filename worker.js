@@ -7,37 +7,42 @@
 
 const PYODIDE_VERSION = "0.27.7";
 const PYODIDE_BASE = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-const WORKER_BUILD = "v10-progress";
+const WORKER_BUILD = "v11-offline-deps";
 
-/* Pyodide-provided (WASM) packages. The rest are pure Python wheels. */
-const WASM_PACKAGES = [
-  "micropip",
-  "lxml",
+/* Only what markitdown imports at module load; everything else is on demand. */
+const CORE_WASM_PACKAGES = [
   "beautifulsoup4",
+  "charset-normalizer",
   "requests",
   "certifi",
-  "charset-normalizer",
-  "cryptography",
-  "pillow",
-  "pandas",
-  "six",
-  "typing-extensions",
-  "xlrd",
 ];
 
-/* Installed by micropip with dependency resolution disabled: every transitive
- * dependency is either in WASM_PACKAGES or listed here explicitly. */
-const PURE_PYTHON_PACKAGES = [
-  "markdownify",
-  "pdfminer.six",
-  "mammoth",
-  "cobble",
-  "python-pptx",
-  "openpyxl",
-  "defusedxml",
-  "XlsxWriter",
-  "et-xmlfile",
-];
+const CORE_WHEELS = ["markdownify", "defusedxml"];
+
+/* Stable filenames written by scripts/build_wasm_wheel.py into dist/wheels. */
+const WHEEL_FILES = {
+  markdownify: "markdownify.whl",
+  defusedxml: "defusedxml.whl",
+  "pdfminer.six": "pdfminer_six.whl",
+  mammoth: "mammoth.whl",
+  cobble: "cobble.whl",
+  "python-pptx": "python_pptx.whl",
+  openpyxl: "openpyxl.whl",
+  "et-xmlfile": "et_xmlfile.whl",
+};
+
+/* Per-format extras. Pyodide packages come from the SW cache; pure wheels are
+ * fetched from our own origin and unzipped directly (no PyPI lookup at runtime). */
+const FORMAT_PACKAGES = {
+  ".pdf": { wasm: ["cryptography", "six", "typing-extensions"], wheels: ["pdfminer.six"] },
+  ".docx": { wasm: ["lxml"], wheels: ["mammoth", "cobble"] },
+  ".pptx": { wasm: ["lxml", "pillow", "typing-extensions"], wheels: ["python-pptx"] },
+  ".xlsx": { wasm: ["pandas"], wheels: ["openpyxl", "et-xmlfile"] },
+  ".xls": { wasm: ["pandas", "xlrd"], wheels: [] },
+};
+
+const loadedWasm = new Set();
+const loadedWheels = new Set();
 
 const MAGIKA_STUB = String.raw`
 """Minimal, dependency-free magika stand-in for Pyodide.
@@ -145,6 +150,22 @@ _pdfplumber_stub.open = _unavailable
 sys.modules["pdfplumber"] = _pdfplumber_stub
 `;
 
+/* python-pptx imports XlsxWriter when its module is loaded, but we only read
+ * presentations. A tiny stub keeps that import working without the real wheel. */
+const XLSXWRITER_STUB = String.raw`
+import sys
+import types
+
+_xlsxwriter_stub = types.ModuleType("xlsxwriter")
+
+class Workbook:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("Writing Excel files is not supported in the browser build")
+
+_xlsxwriter_stub.Workbook = Workbook
+sys.modules["xlsxwriter"] = _xlsxwriter_stub
+`;
+
 let pyodide = null;
 let bootPromise = null;
 let queue = Promise.resolve();
@@ -194,8 +215,8 @@ function friendlyError(error) {
   const raw = error && error.message ? error.message : String(error);
   console.error("[markitdown] conversion error:", raw);
 
-  if (/No module named/.test(raw)) {
-    return "A required conversion component is missing.";
+  if (/No module named|required component|required conversion component/i.test(raw)) {
+    return "A required conversion component is missing. Reconnect once so it can be cached.";
   }
   if (/MissingDependencyException/i.test(raw)) {
     return "This format needs a parser that is not available in the browser build.";
@@ -205,6 +226,9 @@ function friendlyError(error) {
   }
   if (/magika|onnx/i.test(raw)) {
     return "Format detection failed. Please try a file with a standard extension.";
+  }
+  if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) {
+    return "This format is not cached yet. Reconnect once and try again.";
   }
   if (/JSONDecodeError|SyntaxError/i.test(raw)) {
     return "The file could not be parsed. Check that it is not corrupted.";
@@ -224,70 +248,58 @@ async function readVersion() {
   return version;
 }
 
-async function loadWasmPackages() {
-  await pyodide.loadPackage(WASM_PACKAGES, {
+async function loadWasmPackages(names) {
+  const needed = names.filter((name) => !loadedWasm.has(name));
+  if (!needed.length) return;
+  await pyodide.loadPackage(needed, {
     errorCallback: (message) => console.warn("[markitdown worker]", message),
   });
+  for (const name of needed) loadedWasm.add(name);
 }
 
 function injectRuntimeStubs() {
   pyodide.runPython(MAGIKA_STUB);
   pyodide.runPython(PDFPLUMBER_STUB);
+  pyodide.runPython(XLSXWRITER_STUB);
 }
 
-async function installPurePythonPackages() {
-  pyodide.globals.set("pip_requirements", PURE_PYTHON_PACKAGES);
-  try {
-    await pyodide.runPythonAsync(`
-import micropip
-await micropip.install(pip_requirements, deps=False, keep_going=False)
-`);
-  } finally {
-    pyodide.globals.delete("pip_requirements");
-  }
-}
-
-async function installMarkitdownWheel(version) {
-  const wheelUrl = relativeUrl(version.wheel);
-  pyodide.globals.set("markitdown_wheel_url", wheelUrl);
-  let installed = false;
-
-  /* SHA-stamped filenames are intentionally not PEP 440 versions, so micropip
-   * may reject them. Try micropip first, then fall back to a plain wheel
-   * extraction into site-packages. */
-  try {
-    await pyodide.runPythonAsync(`
-import micropip
-await micropip.install(markitdown_wheel_url, deps=False)
-`);
-    installed = true;
-  } catch (error) {
-    status("Finishing setup...");
-  } finally {
-    pyodide.globals.delete("markitdown_wheel_url");
-  }
-
-  if (installed) return;
-
-  const response = await fetch(wheelUrl);
+async function extractWheel(path) {
+  const response = await fetch(relativeUrl(path));
   if (!response.ok) {
-    throw new Error(`Could not load the converter (HTTP ${response.status}).`);
+    throw new Error(`Could not load a required component (HTTP ${response.status}).`);
   }
-  pyodide.FS.writeFile("/tmp/markitdown-wheel.whl", new Uint8Array(await response.arrayBuffer()));
+  pyodide.FS.writeFile("/tmp/markitdown-install.whl", new Uint8Array(await response.arrayBuffer()));
   try {
     await pyodide.runPythonAsync(`
 import sys
 import sysconfig
 import zipfile
 site_packages = sysconfig.get_paths()["purelib"]
-with zipfile.ZipFile("/tmp/markitdown-wheel.whl") as archive:
+with zipfile.ZipFile("/tmp/markitdown-install.whl") as archive:
     archive.extractall(site_packages)
 if site_packages not in sys.path:
     sys.path.insert(0, site_packages)
 `);
   } finally {
-    try { pyodide.FS.unlink("/tmp/markitdown-wheel.whl"); } catch (_) { /* already gone */ }
+    try { pyodide.FS.unlink("/tmp/markitdown-install.whl"); } catch (_) { /* already gone */ }
   }
+}
+
+async function installWheels(names) {
+  for (const name of names) {
+    if (loadedWheels.has(name)) continue;
+    const filename = WHEEL_FILES[name];
+    if (!filename) throw new Error("A required component is missing.");
+    await extractWheel(`wheels/${filename}`);
+    loadedWheels.add(name);
+  }
+}
+
+async function ensureFormatPackages(extension) {
+  const extras = FORMAT_PACKAGES[extension];
+  if (!extras) return;
+  await loadWasmPackages(extras.wasm);
+  await installWheels(extras.wheels);
 }
 
 async function boot() {
@@ -295,25 +307,20 @@ async function boot() {
 
   bootPromise = (async () => {
     try {
-      status("Preparing the converter...");
+      status("Preparing the converter...", "loading", 0);
       importScripts(`${PYODIDE_BASE}pyodide.js`);
       pyodide = await self.loadPyodide({ indexURL: PYODIDE_BASE });
 
       status("Loading document support...", "loading", 1);
       const version = await readVersion();
-      await loadWasmPackages();
+      await loadWasmPackages(CORE_WASM_PACKAGES);
 
-      status("Loading document support...", "loading", 2);
+      status("Loading parsers...", "loading", 2);
       injectRuntimeStubs();
-      await installPurePythonPackages();
+      await installWheels(CORE_WHEELS);
 
       status("Finishing setup...", "loading", 3);
-      await pyodide.runPythonAsync(`
-import importlib
-for module_name in ("markdownify", "pdfminer", "mammoth", "cobble", "pptx", "openpyxl", "defusedxml", "xlsxwriter"):
-    importlib.import_module(module_name)
-`);
-      await installMarkitdownWheel(version);
+      await extractWheel(version.wheel);
 
       status("Starting the converter...", "loading", 4);
       pyodide.runPython(`
@@ -321,7 +328,7 @@ from markitdown import MarkItDown, StreamInfo
 _markitdown = MarkItDown()
 `);
 
-      status("Ready", "ready", 5);
+      status("Offline ready", "ready", 5);
       post({ type: "ready", version });
       return version;
     } catch (error) {
@@ -337,6 +344,7 @@ _markitdown = MarkItDown()
 async function convert({ id, name, mimeType, buffer }) {
   const extension = fileExtension(name);
   const mime = mimeType || MIME_TYPES[extension] || "application/octet-stream";
+  await ensureFormatPackages(extension);
   const inputPath = `/tmp/markitdown-input-${String(id).replace(/[^a-zA-Z0-9_-]/g, "")}.bin`;
 
   pyodide.FS.writeFile(inputPath, new Uint8Array(buffer));

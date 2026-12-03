@@ -4,7 +4,7 @@
  * - Cache-first for immutable Pyodide / PyPI / wheel assets (instant offline loads).
  */
 
-const CACHE_NAME = "markitdown-app-v11";
+const CACHE_NAME = "markitdown-app-v12";
 const CACHE_PREFIX = "markitdown-";
 
 const SCOPE = new URL("./", self.location.href);
@@ -22,6 +22,47 @@ const VERSION_PATH = pathOf("version.json");
 
 const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 
+/* Core runtime plus the full dependency closure for the packages the worker
+ * may load on demand. Cached silently in the background so toggling a format
+ * never hits the network. */
+const PYODIDE_WASM_FILES = [
+  "pyodide.asm.js",
+  "pyodide.asm.wasm",
+  "python_stdlib.zip",
+  "beautifulsoup4-4.12.3-py3-none-any.whl",
+  "certifi-2024.12.14-py3-none-any.whl",
+  "cffi-1.17.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+  "charset_normalizer-3.3.2-py3-none-any.whl",
+  "cryptography-42.0.5-cp312-cp312-pyodide_2024_0_wasm32.whl",
+  "idna-3.7-py3-none-any.whl",
+  "lxml-5.2.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+  "numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+  "openssl-1.1.1w.zip",
+  "pandas-2.2.3-cp312-cp312-pyodide_2024_0_wasm32.whl",
+  "pillow-10.2.0-cp312-cp312-pyodide_2024_0_wasm32.whl",
+  "pycparser-2.22-py3-none-any.whl",
+  "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+  "pytz-2024.1-py2.py3-none-any.whl",
+  "requests-2.31.0-py3-none-any.whl",
+  "six-1.16.0-py2.py3-none-any.whl",
+  "soupsieve-2.5-py3-none-any.whl",
+  "typing_extensions-4.11.0-py3-none-any.whl",
+  "urllib3-2.2.3-py3-none-any.whl",
+  "xlrd-2.0.1-py2.py3-none-any.whl",
+];
+
+/* Stable names written by scripts/build_wasm_wheel.py. */
+const LOCAL_WHEELS = [
+  "markdownify.whl",
+  "defusedxml.whl",
+  "pdfminer_six.whl",
+  "mammoth.whl",
+  "cobble.whl",
+  "python_pptx.whl",
+  "openpyxl.whl",
+  "et_xmlfile.whl",
+];
+
 const PRECACHE_URLS = [
   ROOT_URL,
   INDEX_URL,
@@ -33,6 +74,8 @@ const PRECACHE_URLS = [
   scoped("icons/md-icon.png"),
   `${PYODIDE_BASE}pyodide.js`,
   `${PYODIDE_BASE}pyodide-lock.json`,
+  ...PYODIDE_WASM_FILES.map((file) => `${PYODIDE_BASE}${file}`),
+  ...LOCAL_WHEELS.map((file) => scoped(`wheels/${file}`)),
   "https://cdn.jsdelivr.net/npm/marked@15/+esm",
   "https://cdn.jsdelivr.net/npm/dompurify@3/+esm",
   "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm",
@@ -57,7 +100,11 @@ async function pruneWheels(currentFilename) {
     }
   }
 
-  const currentHref = current ? wheelUrl(current) : null;
+  /* Without a known current build there is nothing safe to prune: the
+   * activation step already deletes the entire previous cache version. */
+  if (!current) return;
+
+  const currentHref = wheelUrl(current);
   for (const request of await cache.keys()) {
     const url = new URL(request.url);
     if (url.origin !== self.location.origin || !/(?:^|\/)wheels\/markitdown-[^/]+\.whl$/.test(url.pathname)) {
@@ -156,6 +203,26 @@ self.addEventListener("install", (event) => {
       await Promise.allSettled(
         PRECACHE_URLS.map((url) => cache.add(new Request(url, { cache: "reload" })).catch(() => undefined)),
       );
+
+      /* version.json names the SHA-stamped converter wheel. Cache it too so a
+       * fresh install is fully offline-capable once this worker activates. */
+      try {
+        const response = await cache.match(VERSION_URL);
+        if (response) {
+          const version = await response.clone().json();
+          if (version && version.wheel) {
+            await cache.add(new Request(scoped(version.wheel), { cache: "reload" })).catch(() => undefined);
+            await cache.put(
+              VERSION_KEY,
+              new Response(JSON.stringify({ wheel: version.wheel, sha: version.sha || null }), {
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }
+        }
+      } catch (_) {
+        /* Missing or malformed metadata must not block activation. */
+      }
     })(),
   );
 });

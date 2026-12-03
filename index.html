@@ -29,10 +29,6 @@
             <span class="status-dot" aria-hidden="true"></span>
             <span id="status-text">Booting converter…</span>
           </div>
-          <span id="offline-badge" class="offline-badge" hidden title="The app and converter are cached for offline use">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-9 9h2a7 7 0 0 1 14 0h2a9 9 0 0 0-9-9Zm0 4a5 5 0 0 0-5 5h2a3 3 0 0 1 6 0h2a5 5 0 0 0-5-5Zm-1 8 3-4v3h2l-4 5v-3H9l2-1Z"/></svg>
-            Offline ready
-          </span>
           <button id="theme-toggle" class="icon-button" type="button" aria-label="Switch to light theme" title="Toggle theme">
             <span id="theme-icon" aria-hidden="true">☾</span>
           </button>
@@ -51,9 +47,9 @@
             <span id="boot-progress-text">Preparing the converter…</span>
             <span id="boot-progress-count">0/5</span>
           </div>
+          <p class="boot-progress-note">You can drop more while the runtime is starting.</p>
         </div>
-        <section id="dropzone" class="dropzone" tabindex="0" role="button"
-                 aria-label="Drop documents here or press Enter to choose files">
+        <section id="dropzone" class="dropzone" aria-label="Drop documents here">
           <div class="dropzone-inner">
             <div class="dropzone-icon" aria-hidden="true">
               <img src="./icons/md-icon.png" alt="" />
@@ -62,7 +58,6 @@
             <p>Your files stay on your device and are converted right here in your browser.</p>
             <button id="pick-btn" class="primary-button" type="button">Choose files</button>
             <p class="dropzone-hint">PDF · DOCX · PPTX · XLSX · XLS · HTML · CSV · JSON · XML · EPUB · TXT</p>
-            <p class="dropzone-note">Multiple files are supported. You can drop more while the runtime is starting.</p>
           </div>
         </section>
 

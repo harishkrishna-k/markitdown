@@ -119,8 +119,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 .topbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-.status-pill,
-.offline-badge {
+.status-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -152,9 +151,6 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   animation: none;
 }
 @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
-
-.offline-badge { color: var(--success); }
-.offline-badge svg { width: 15px; height: 15px; fill: currentColor; }
 
 .icon-button,
 .install-button,
@@ -241,6 +237,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   font-size: 11.5px;
 }
 .boot-progress-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.boot-progress-note { margin: 8px 0 0; font-size: 11.5px; color: var(--faint); }
 
 .dropzone {
   flex: 1;
@@ -275,7 +272,6 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .dropzone h1 { margin: 0 0 10px; font-size: clamp(24px, 4vw, 34px); letter-spacing: -1px; }
 .dropzone p { margin: 0 0 20px; color: var(--muted); line-height: 1.6; }
 .dropzone .dropzone-hint { margin: 18px 0 0; font-size: 12px; color: var(--faint); letter-spacing: 0.2px; }
-.dropzone .dropzone-note { margin: 8px 0 0; font-size: 11.5px; color: var(--faint); }
 
 /* ---------- workspace ---------- */
 .workspace {

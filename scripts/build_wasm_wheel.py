@@ -9,7 +9,9 @@ cannot be imported in Pyodide. This script:
   3. builds a pure-Python wheel with ``python -m build``,
   4. strips all remaining Requires-Dist entries so micropip never tries to
      resolve dependencies at runtime,
-  5. writes a SHA-stamped wheel plus dist/version.json for cache busting.
+  5. downloads the pure-Python dependencies into dist/wheels under stable names
+     (served statically, so no PyPI metadata lookup is needed in the browser),
+  6. writes a SHA-stamped wheel plus dist/version.json for cache busting.
 
 Usage:
     python scripts/build_wasm_wheel.py --dist dist
@@ -61,6 +63,20 @@ INCOMPATIBLE_DEPENDENCIES = {
     "olefile",
 }
 INCOMPATIBLE_PREFIXES = ("onnxruntime", "azure-", "pdfplumber", "pypdfium")
+
+# Pure-Python dependencies bundled as static wheels. Stable filenames let the
+# service worker pre-cache them without regenerating sw.js on every build.
+# XlsxWriter is deliberately excluded: the worker injects a small read-only stub.
+PURE_WHEEL_DEPENDENCIES = {
+    "markdownify": "markdownify.whl",
+    "defusedxml": "defusedxml.whl",
+    "pdfminer.six": "pdfminer_six.whl",
+    "mammoth": "mammoth.whl",
+    "cobble": "cobble.whl",
+    "python-pptx": "python_pptx.whl",
+    "openpyxl": "openpyxl.whl",
+    "et-xmlfile": "et_xmlfile.whl",
+}
 
 ARRAY_ASSIGNMENT = re.compile(
     r"(?m)^(?P<indent>\s*)(?P<key>[A-Za-z0-9_-]+)\s*=\s*\[(?P<body>[^\]]*)\]"
@@ -247,12 +263,42 @@ def sanitize_wheel(source_wheel: Path, destination: Path) -> None:
         archive.writestr(record_name, "\n".join(record_lines) + "\n")
 
 
+def download_pure_wheels(dist_dir: Path) -> list[str]:
+    """Download pure-Python dependencies into dist/wheels with stable names."""
+    wheels_dir = dist_dir / "wheels"
+    wheels_dir.mkdir(parents=True, exist_ok=True)
+    downloaded: list[str] = []
+
+    with tempfile.TemporaryDirectory(prefix="markitdown-deps-") as temporary:
+        staging = Path(temporary)
+        for spec, filename in PURE_WHEEL_DEPENDENCIES.items():
+            run([
+                sys.executable, "-m", "pip", "download",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                "--no-deps",
+                "--no-cache-dir",
+                "--dest", str(staging),
+                spec,
+            ])
+            candidates = sorted(staging.glob("*.whl"), key=lambda item: item.stat().st_mtime)
+            if not candidates:
+                raise RuntimeError(f"pip did not download a wheel for {spec}")
+            latest = candidates[-1]
+            shutil.copyfile(latest, wheels_dir / filename)
+            latest.unlink()
+            downloaded.append(f"wheels/{filename}")
+
+    return downloaded
+
+
 def write_version(
     dist_dir: Path,
     sha: str,
     short_sha: str,
     wheel_filename: str,
     built_at: str,
+    deps: list[str],
 ) -> Path:
     version = {
         "sha": sha,
@@ -260,6 +306,7 @@ def write_version(
         "commit": sha,
         "wheel": f"wheels/{wheel_filename}",
         "wheelFilename": wheel_filename,
+        "deps": deps,
         "builtAt": built_at,
         "source": "microsoft/markitdown",
         "sourceUrl": "https://github.com/microsoft/markitdown",
@@ -308,12 +355,14 @@ def main() -> int:
             target_wheel = dist_dir / "wheels" / wheel_filename
             sanitize_wheel(raw_wheel, target_wheel)
 
+        deps = download_pure_wheels(dist_dir)
         built_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        version_file = write_version(dist_dir, sha, short_sha, wheel_filename, built_at)
+        version_file = write_version(dist_dir, sha, short_sha, wheel_filename, built_at, deps)
 
         print(json.dumps({
             "sha": sha,
             "wheel": str(target_wheel),
+            "deps": deps,
             "version": str(version_file),
             "builtAt": built_at,
         }, indent=2))
