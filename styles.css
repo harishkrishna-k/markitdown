@@ -44,7 +44,7 @@ html[data-theme="light"] {
 
 * { box-sizing: border-box; }
 
-html, body { min-height: 100%; }
+html, body { height: 100%; }
 
 body {
   margin: 0;
@@ -55,6 +55,7 @@ body {
     radial-gradient(760px 460px at 96% 0%, rgba(94, 234, 212, 0.11), transparent 62%),
     var(--bg);
   -webkit-font-smoothing: antialiased;
+  overflow: hidden;
 }
 
 button { font: inherit; cursor: pointer; }
@@ -70,10 +71,11 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   display: flex;
   flex-direction: column;
   width: min(1500px, 100%);
-  min-height: 100vh;
+  height: 100dvh;
   margin: 0 auto;
   padding: 20px 24px 16px;
   gap: 20px;
+  overflow: hidden;
 }
 
 /* ---------- top bar ---------- */
@@ -414,7 +416,12 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stats { font-family: var(--mono); font-size: 11px; color: var(--faint); margin-right: 4px; white-space: nowrap; }
 
-.view { flex: 1; min-height: 0; overflow: auto; }
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .raw-view { background: var(--panel-2); }
 .raw-view pre { margin: 0; padding: 20px; min-height: 100%; }
 .raw-view code {
@@ -480,9 +487,10 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
+  body { overflow: auto; }
+  .app-shell { height: auto; min-height: 100dvh; padding: 14px 14px 12px; gap: 14px; overflow: visible; }
   .workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .file-panel { max-height: 210px; }
-  .app-shell { padding: 14px 14px 12px; gap: 14px; }
   .dropzone { min-height: 360px; }
 }
 @media (max-width: 560px) {
