@@ -30,6 +30,7 @@ const elements = {
   rawOutput: $("raw-output"),
   previewOutput: $("preview-output"),
   emptyState: $("empty-state"),
+  convertingState: $("converting-state"),
   stats: $("stats"),
   copyBtn: $("copy-btn"),
   downloadBtn: $("download-btn"),
@@ -604,8 +605,10 @@ function renderOutput() {
   const record = activeFile();
   const hasMarkdown = Boolean(record && record.status === "done" && record.markdown != null);
   const isPreview = state.view === "preview";
+  const isConverting = Boolean(record && (record.status === "queued" || record.status === "converting"));
 
-  elements.emptyState.hidden = hasMarkdown;
+  elements.emptyState.hidden = hasMarkdown || isConverting;
+  elements.convertingState.hidden = !isConverting;
   elements.rawView.hidden = !hasMarkdown || isPreview;
   elements.previewView.hidden = !hasMarkdown || !isPreview;
   elements.copyBtn.disabled = !hasMarkdown;
